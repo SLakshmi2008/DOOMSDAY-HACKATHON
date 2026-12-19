@@ -1,6 +1,6 @@
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
-import {api,MOCK} from './api';
+import {api,API_BASE,MOCK} from './api';
 import './style.css';
 
 const route=m=>{if(Array.isArray(m.path))return m.path;try{return JSON.parse(m.path_json||'[]')}catch{return []}};
@@ -15,6 +15,41 @@ function SecurityBadge({m}){
   if(m.status==='BLOCKED' || m.signature_valid===false) return <span className="badge tampered">BLOCKED 🚫</span>;
   if(m.signature_valid===true && m.crypto_real) return <span className="badge verified">VERIFIED ✓</span>;
   return null;
+}
+
+function ConnectionSettings(){
+  const [url,setUrl]=useState(API_BASE);
+  const [mode,setMode]=useState(MOCK?'mock':'live');
+  const [err,setErr]=useState('');
+  function apply(e){
+    e.preventDefault();
+    try{
+      const parsed=new URL(url.trim());
+      if(!['http:','https:'].includes(parsed.protocol))throw Error('Use http:// or https://');
+      const next=new URL(window.location.href);
+      next.searchParams.set('mode',mode);
+      next.searchParams.set('api',parsed.href.replace(/\/$/,''));
+      window.location.href=next.href;
+    }catch(ex){setErr(ex.message);}
+  }
+  return (
+    <details className="panel config">
+      <summary>Connection settings · {MOCK?'Standalone mock mode':`Live backend (${API_BASE})`}</summary>
+      <form onSubmit={apply} className="config-row">
+        <label>Mode
+          <select value={mode} onChange={e=>setMode(e.target.value)}>
+            <option value="live">Live Python backend</option>
+            <option value="mock">Offline mock (no backend)</option>
+          </select>
+        </label>
+        <label>Backend URL
+          <input type="url" value={url} onChange={e=>setUrl(e.target.value)} required/>
+        </label>
+        <button type="submit">Apply / reload</button>
+      </form>
+      {err && <p role="alert" className="alert">{err}</p>}
+    </details>
+  );
 }
 
 function Message({m}){
@@ -103,16 +138,33 @@ function App(){
   const [connected,setConnected]=useState(MOCK);
   const [pulse,setPulse]=useState(null);
   const [notice,setNotice]=useState('');
+  const [bench,setBench]=useState(null);
 
-  const seen=useRef(new Set()),timer=useRef(),noticeTimer=useRef(),initialized=useRef(false);
+  const seen=useRef(new Set());
+  const pulseQueue=useRef([]);
+  const animating=useRef(false);
+  const timer=useRef();
+  const noticeTimer=useRef();
+  const initialized=useRef(false);
 
+  // Queued packet pulse animation (merged from Teammate 2's latest upload!)
   function animate(m){
     if(m.status!=='DELIVERED'||seen.current.has(m.id))return;
+    const p=route(m);
+    if(p.length<2)return;
     seen.current.add(m.id);
-    setPulse({key:m.id,path:route(m)});
-    clearTimeout(timer.current);
-    timer.current=setTimeout(()=>setPulse(null),1800);
+    pulseQueue.current.push({key:m.id,path:p});
+    if(animating.current)return;
+    animating.current=true;
+    function next(){
+      const item=pulseQueue.current.shift();
+      if(!item){setPulse(null);animating.current=false;return;}
+      setPulse(item);
+      timer.current=setTimeout(next,1500);
+    }
+    next();
   }
+
   function snapshot(data){
     if(!data?.nodes)return;
     if(initialized.current)data.messages?.forEach(animate);
@@ -183,13 +235,22 @@ function App(){
     notify(`Rotated X25519 + Ed25519 keys for all ${r.rotation?.rotated_count||7} nodes (gen #${r.rotation?.key_generation})!`);
     await refresh();
   });
+  const runBench=()=>run(async()=>{
+    const r=await api.benchmark(250);
+    setBench(r);
+    notify(`Benchmark complete: ${r.trials_per_level} msgs/level (0%–70% packet loss).`);
+  });
   const applyLoss=val=>{
     setLossPct(val);
     api.chaos({action:'loss',value:val/100}).catch(e=>setError(e.message));
   };
   const reset=()=>run(async()=>{
     await api.reset();
-    seen.current.clear();setPulse(null);setNotice('');setLossPct(0);
+    seen.current.clear();
+    pulseQueue.current=[];
+    animating.current=false;
+    clearTimeout(timer.current);
+    setPulse(null);setNotice('');setLossPct(0);setBench(null);
     await refresh();
   });
 
@@ -205,12 +266,15 @@ function App(){
           <h1>SHURI<span>NET</span></h1>
           <p className="muted">Zero-Trust, AI-Healing Resilient Emergency Communication Mesh</p>
         </div>
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-wrap gap-2 items-center">
           <Badge value={s?.modules?.crypto_module?'E2EE: X25519 + AES-GCM + Ed25519':'CRYPTO PENDING'}/>
           <Badge value={MOCK?'MOCK MODE':connected?'LIVE':'DISCONNECTED'}/>
+          <button disabled={busy||MOCK} onClick={runBench}>Run Benchmark</button>
           <button disabled={busy} onClick={reset}>Reset demo</button>
         </div>
       </header>
+
+      <ConnectionSettings/>
 
       {error&&<div role="alert" className="alert">{error} <button onClick={()=>run(refresh)}>Retry</button></div>}
       {notice&&<div role="status" className="notice">{notice}</div>}
@@ -223,6 +287,50 @@ function App(){
         <div className="panel"><small>Auto-Quarantines</small><strong className={m.auto_quarantines?'danger-text':''}>{m.auto_quarantines??0}</strong></div>
         <div className="panel"><small>ML Attack F1</small><strong>{s?.ml_stats?.f1_score==null?'—':(Number(s.ml_stats.f1_score)*100).toFixed(1)+'%'}</strong></div>
       </section>
+
+      {bench && (
+        <section className="panel" style={{marginBottom:'12px'}}>
+          <div className="flex justify-between items-center">
+            <h2>Proof Benchmark: Naive Single-Path vs. ShuriNet ({bench.trials_per_level} msgs/level, max retries={bench.max_retries})</h2>
+            <button onClick={()=>setBench(null)}>Close</button>
+          </div>
+          <table className="bench-table">
+            <thead>
+              <tr>
+                <th>Packet Loss / Hop</th>
+                <th>Naive Direct (No Retry)</th>
+                <th>ShuriNet Immediate (Multi-Path + Retry)</th>
+                <th>ShuriNet + DTN Queue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bench.results.map(r=>(
+                <tr key={r.loss_pct}>
+                  <td><strong>{r.loss_pct}%</strong></td>
+                  <td>
+                    <div className="bench-bar-wrap">
+                      <span className="bench-bar" style={{width:`${Math.max(2,r.naive_delivery_pct)}px`,background:'#fb7185'}}/>
+                      <span>{r.naive_delivery_pct}%</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div className="bench-bar-wrap">
+                      <span className="bench-bar" style={{width:`${Math.max(2,r.shurinet_immediate_pct)}px`,background:'#fcd34d'}}/>
+                      <span>{r.shurinet_immediate_pct}%</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div className="bench-bar-wrap">
+                      <span className="bench-bar" style={{width:`${Math.max(2,r.shurinet_with_dtn_pct)}px`,background:'#34d399'}}/>
+                      <strong>{r.shurinet_with_dtn_pct}%</strong>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <div className="layout">
         <section className="panel">

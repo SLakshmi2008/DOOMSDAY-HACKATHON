@@ -1252,6 +1252,19 @@ async def api_ml_metrics() -> dict[str, Any]:
     return _get_hub().ml.get_stats()
 
 
+@app.get("/api/benchmark")
+async def api_benchmark(trials: int = 250) -> dict[str, Any]:
+    """Compare Naive single-path routing vs. ShuriNet across 0%-70% packet loss."""
+    try:
+        from backend.benchmark import run_benchmark
+    except ImportError:
+        from benchmark import run_benchmark  # type: ignore
+
+    trials = max(50, min(1000, int(trials)))
+    retries = int(get_policy().get("max_retries", 3))
+    return run_benchmark(trials_per_level=trials, max_retries=retries)
+
+
 @app.post("/api/ml/analyze")
 async def api_ml_analyze(payload: MLAnalyzeRequest) -> dict[str, Any]:
     h = _get_hub()
