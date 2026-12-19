@@ -31,6 +31,7 @@ import heapq
 import json
 import sqlite3
 import sys
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -86,6 +87,28 @@ FRONTEND_DIST_DIR = _REPO_ROOT / "frontend" / "dist"
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _to_epoch(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return time.time()
+
+
+def _ui_packet(pkt: dict[str, Any]) -> dict[str, Any]:
+    """Attach compatibility fields expected by Teammate 2's frontend/src/main.jsx."""
+    out = dict(pkt)
+    out["priority_rank"] = priority_sort_key(str(pkt.get("priority", "NORMAL")))
+    out["confidence"] = pkt.get("priority_confidence")
+    out["path_json"] = json.dumps(pkt.get("path", []))
+    out["created_at"] = _to_epoch(pkt.get("created_at"))
+    out["ack_at"] = _to_epoch(pkt.get("ack_timestamp"))
+    return out
 
 
 def _default_topology() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -625,10 +648,12 @@ class ShuriNetHub:
                     f"[{packet['priority']}] {pkt_id} DROPPED ({src} → {dst}): DTN disabled & no route available",
                 )
 
+        ui_pkt = _ui_packet(packet)
         await self.ws_manager.broadcast("packet", packet)
+        await self.ws_manager.broadcast("message", ui_pkt)
         await self.ws_manager.broadcast("log", log)
         await self.ws_manager.broadcast("state", self.get_state())
-        return packet
+        return {**packet, "message": ui_pkt, "flushed": False}
 
     async def flush_queue(self) -> list[dict[str, Any]]:
         """Attempt to deliver every queued DTN message in strict priority order."""
@@ -656,10 +681,16 @@ class ShuriNetHub:
                 "DTN_FLUSH",
                 f"[{pkt['priority']}] {pkt['id']} FLUSHED & DELIVERED via {' → '.join(path)} (ACK received)",
             )
+            ui_pkt = _ui_packet(pkt)
             await self.ws_manager.broadcast("packet", pkt)
+            await self.ws_manager.broadcast("message", ui_pkt)
             await self.ws_manager.broadcast("log", log)
 
         if flushed:
+            await self.ws_manager.broadcast(
+                "flush",
+                {"count": len(flushed), "delivered_ids": [p["id"] for p in flushed]},
+            )
             await self.ws_manager.broadcast("state", self.get_state())
         return flushed
 
@@ -716,7 +747,9 @@ class ShuriNetHub:
             "kind": kind,
             "new_state": new_state,
             "flushed_count": len(flushed),
+            "flushed_ids": [p["id"] for p in flushed],
             "flushed_packets": flushed,
+            "state": state,
         }
 
     async def apply_chaos(
@@ -886,6 +919,25 @@ class ShuriNetHub:
 
     def get_state(self) -> dict[str, Any]:
         queue = self.store.list_queue()
+        ui_queue = [_ui_packet(p) for p in queue]
+        ui_messages = [_ui_packet(p) for p in self.recent_packets[:25]]
+        ui_nodes = [
+            {
+                **n,
+                "online": n["status"] in ("ONLINE", "DEGRADED"),
+                "quarantined": n["status"] == "QUARANTINED",
+            }
+            for n in self.nodes.values()
+        ]
+        ui_edges = [
+            {
+                **e,
+                "from": e["source"],
+                "to": e["target"],
+                "online": e["status"] == "ONLINE",
+            }
+            for e in self.edges.values()
+        ]
         delivered = self.stats["delivered"]
         total_sent = self.stats["total_sent"]
         delivery_rate = round((delivered / total_sent) * 100.0, 1) if total_sent > 0 else 100.0
@@ -895,10 +947,11 @@ class ShuriNetHub:
         ml_stats = self.ml.get_stats()
 
         return {
-            "nodes": list(self.nodes.values()),
-            "edges": list(self.edges.values()),
-            "queue": queue,
+            "nodes": ui_nodes,
+            "edges": ui_edges,
+            "queue": ui_queue,
             "queue_count": len(queue),
+            "messages": ui_messages,
             "recent_packets": self.recent_packets[:15],
             "metrics": {
                 "total_sent": total_sent,
@@ -931,9 +984,14 @@ class SendRequest(BaseModel):
 
 
 class ToggleLinkRequest(BaseModel):
-    target: str = Field(..., examples=["E-838"])
-    kind: Literal["node", "edge"] = "node"
+    # Supports both original contract ({target, kind, state}) and
+    # Teammate 2 UI contract ({target_type, target_id, online})
+    target: str | None = Field(default=None, examples=["E-838"])
+    kind: Literal["node", "edge"] | None = None
     state: Literal["online", "offline", "ONLINE", "OFFLINE"] | None = None
+    target_id: str | None = None
+    target_type: Literal["node", "edge"] | None = None
+    online: bool | None = None
 
 
 class ChaosRequest(BaseModel):
@@ -1007,7 +1065,21 @@ async def api_send(payload: SendRequest) -> dict[str, Any]:
 
 @app.post("/api/toggle-link")
 async def api_toggle_link(payload: ToggleLinkRequest) -> dict[str, Any]:
-    return await _get_hub().toggle_link(payload.target, payload.kind, payload.state)
+    target = payload.target or payload.target_id
+    if not target:
+        raise HTTPException(status_code=400, detail="Provide 'target' or 'target_id'.")
+    kind = payload.kind or payload.target_type or "node"
+    desired = payload.state
+    if desired is None and payload.online is not None:
+        desired = "ONLINE" if payload.online else "OFFLINE"
+    return await _get_hub().toggle_link(target, kind, desired)
+
+
+@app.post("/api/reset")
+async def api_reset() -> dict[str, Any]:
+    h = _get_hub()
+    await h.apply_chaos("reset")
+    return {"ok": True, "state": h.get_state()}
 
 
 @app.post("/api/flush")
