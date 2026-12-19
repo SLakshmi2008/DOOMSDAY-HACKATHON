@@ -401,6 +401,7 @@ class ShuriNetHub:
         self.recent_packets: list[dict[str, Any]] = []
         self.seen_nonces: set[str] = set()
         self.last_valid_packet: dict[str, Any] | None = None
+        self.last_valid_envelope: dict[str, Any] | None = None
         self.stats = {
             "total_sent": 0,
             "delivered": 0,
@@ -525,14 +526,18 @@ class ShuriNetHub:
         return None, float("inf")
 
     def _build_packet_preview(self, src: str, dst: str, text: str, nonce: str) -> dict[str, Any]:
-        """Use Teammate 1's crypto.py when merged; otherwise return transparent stub."""
+        """Encrypt (X25519 + AES-256-GCM) & sign (Ed25519) via backend/crypto.py."""
         if _tm_crypto is not None and hasattr(_tm_crypto, "encrypt_and_sign"):
             try:
                 enc = _tm_crypto.encrypt_and_sign(src, dst, text, nonce)
+                sig_preview = enc.get("signature_preview") or (str(enc.get("signature", ""))[:18])
                 return {
-                    "ciphertext_preview": str(enc.get("ciphertext", ""))[:28],
+                    "envelope": enc,
+                    "ciphertext_preview": enc.get("ciphertext_preview") or str(enc.get("ciphertext", ""))[:28],
+                    "signature_preview": sig_preview,
                     "signature_valid": bool(enc.get("signature_valid", True)),
                     "encryption_mode": str(enc.get("mode", get_policy()["encryption_mode"])),
+                    "key_version": int(enc.get("key_version", 1)),
                     "crypto_real": True,
                 }
             except Exception:
@@ -540,9 +545,12 @@ class ShuriNetHub:
 
         digest = hashlib.sha256(f"{src}|{dst}|{nonce}|{text}".encode("utf-8")).hexdigest()
         return {
+            "envelope": None,
             "ciphertext_preview": f"{digest[:14]}...{digest[-10:]}",
+            "signature_preview": None,
             "signature_valid": True,
             "encryption_mode": "HUB_SIMULATED (awaiting backend/crypto.py)",
+            "key_version": 0,
             "crypto_real": False,
         }
 
@@ -580,7 +588,18 @@ class ShuriNetHub:
 
             self.stats["delivered"] += 1
             self.stats["total_latency_ms"] += latency_ms
-            self.seen_nonces.add(nonce)
+            verified_res = {"signature_valid": crypto_info["signature_valid"], "replay_detected": False, "error": None}
+            if crypto_info["envelope"] is not None and _tm_crypto is not None and hasattr(_tm_crypto, "verify_and_decrypt"):
+                verified_res = _tm_crypto.verify_and_decrypt(
+                    crypto_info["envelope"],
+                    replay_cache=self.seen_nonces,
+                    replay_window_sec=int(policy.get("replay_window_sec", 120)),
+                    require_signature=bool(policy.get("require_signature", True)),
+                    enforce_replay_check=bool(policy.get("enforce_replay_check", True)),
+                )
+                self.last_valid_envelope = crypto_info["envelope"]
+            else:
+                self.seen_nonces.add(nonce)
 
             packet = {
                 "id": pkt_id,
@@ -597,10 +616,13 @@ class ShuriNetHub:
                 "retries": 0,
                 "nonce": nonce,
                 "ciphertext_preview": crypto_info["ciphertext_preview"],
-                "signature_valid": crypto_info["signature_valid"],
-                "replay_detected": False,
+                "signature_preview": crypto_info["signature_preview"],
+                "signature_valid": bool(verified_res["signature_valid"]),
+                "replay_detected": bool(verified_res["replay_detected"]),
                 "encryption_mode": crypto_info["encryption_mode"],
+                "key_version": crypto_info["key_version"],
                 "crypto_real": crypto_info["crypto_real"],
+                "verify_error": verified_res["error"],
                 "created_at": created_at,
                 "bandwidth_bytes": len(text.encode("utf-8")),
             }
@@ -629,9 +651,11 @@ class ShuriNetHub:
                     "retries": 1,
                     "nonce": nonce,
                     "ciphertext_preview": crypto_info["ciphertext_preview"],
+                    "signature_preview": crypto_info["signature_preview"],
                     "signature_valid": crypto_info["signature_valid"],
                     "replay_detected": False,
                     "encryption_mode": crypto_info["encryption_mode"],
+                    "key_version": crypto_info["key_version"],
                     "crypto_real": crypto_info["crypto_real"],
                     "created_at": created_at,
                     "bandwidth_bytes": len(text.encode("utf-8")),
@@ -789,6 +813,7 @@ class ShuriNetHub:
             self.recent_packets.clear()
             self.seen_nonces.clear()
             self.last_valid_packet = None
+            self.last_valid_envelope = None
             self.stats = {
                 "total_sent": 0,
                 "delivered": 0,
@@ -830,17 +855,70 @@ class ShuriNetHub:
         if target not in self.nodes:
             raise HTTPException(status_code=404, detail=f"Node '{target}' not found.")
 
+        # Real cryptographic attack execution (backend/crypto.py + backend/attacks.py)
+        verify_result: dict[str, Any] = {
+            "ok": False,
+            "signature_valid": action not in ("tamper", "spoof"),
+            "replay_detected": action == "replay",
+            "tampered": action == "tamper",
+            "error": None,
+        }
+        attack_ct_preview = "BLOCKED_INVALID_FRAME"
+        attack_sig_preview = None
+        attack_nonce = uuid.uuid4().hex[:12]
+
+        policy = get_policy()
+        if _tm_crypto is not None and _tm_attacks is not None:
+            if action in ("tamper", "replay", "spoof"):
+                if self.last_valid_envelope is None:
+                    # Seed a real encrypted sample envelope so attack works immediately
+                    seed_env = _tm_crypto.encrypt_and_sign("E-616", "E-838", "Emergency relay test packet")
+                    _tm_crypto.verify_and_decrypt(seed_env, replay_cache=self.seen_nonces)
+                    self.last_valid_envelope = seed_env
+
+                if action == "tamper":
+                    # Fresh envelope so MITM tamper is caught specifically by Ed25519/GCM (not nonce replay)
+                    fresh_env = _tm_crypto.encrypt_and_sign(
+                        target if target != "E-838" else "E-616",
+                        "E-838",
+                        "Emergency medical convoy reroute",
+                    )
+                    bad_env = _tm_attacks.tamper(fresh_env)
+                elif action == "replay":
+                    bad_env = _tm_attacks.replay(self.last_valid_envelope)
+                else:
+                    bad_env = _tm_attacks.spoof(
+                        _tm_crypto.default_registry,
+                        target if target != "E-838" else "E-616",
+                        "E-838",
+                        f"Forged evacuation alert from {target}",
+                    )
+                verify_result = _tm_crypto.verify_and_decrypt(
+                    bad_env,
+                    replay_cache=self.seen_nonces,
+                    replay_window_sec=int(policy.get("replay_window_sec", 120)),
+                    require_signature=bool(policy.get("require_signature", True)),
+                    enforce_replay_check=bool(policy.get("enforce_replay_check", True)),
+                )
+                attack_ct_preview = bad_env.get("ciphertext_preview", attack_ct_preview)
+                attack_sig_preview = bad_env.get("signature_preview")
+                attack_nonce = bad_env.get("nonce", attack_nonce)
+
         if action == "jam":
-            features = {
-                "packet_loss_rate": 0.71,
-                "latency_ms": 620.0,
-                "jitter_ms": 175.0,
-                "sig_fail_rate": 0.16,
-                "replay_count": 2.0,
-                "flood_rate": 185.0,
-                "rssi_drop_db": 38.0,
-                "malformed_rate": 0.26,
-            }
+            features = (
+                _tm_attacks.jam(target)["features"]
+                if _tm_attacks is not None and hasattr(_tm_attacks, "jam")
+                else {
+                    "packet_loss_rate": 0.71,
+                    "latency_ms": 620.0,
+                    "jitter_ms": 175.0,
+                    "sig_fail_rate": 0.16,
+                    "replay_count": 2.0,
+                    "flood_rate": 185.0,
+                    "rssi_drop_db": 38.0,
+                    "malformed_rate": 0.26,
+                }
+            )
             attack_label = "RF JAMMING FLOOD"
         elif action == "tamper":
             features = {
@@ -896,13 +974,14 @@ class ShuriNetHub:
         elif analysis["should_warn"] and node["status"] == "ONLINE":
             node["status"] = "DEGRADED"
 
-        # Record a BLOCKED packet event so UI Packet Inspector displays proof
+        # Record a BLOCKED packet event with real cryptographic proof
         pkt_id = f"blk_{uuid.uuid4().hex[:6]}"
+        reason_text = verify_result.get("error") or ("ML_JAMMING_FLOOD" if action == "jam" else action.upper())
         blocked_pkt = {
             "id": pkt_id,
             "src": target,
             "dst": "E-838",
-            "text": f"[BLOCKED {attack_label}]",
+            "text": f"[BLOCKED {attack_label}] {reason_text}",
             "priority": "CRITICAL",
             "priority_confidence": 0.99,
             "priority_reason": f"attack:{action}",
@@ -911,10 +990,12 @@ class ShuriNetHub:
             "ack_timestamp": None,
             "latency_ms": features["latency_ms"],
             "retries": 0,
-            "nonce": self.last_valid_packet["nonce"] if (action == "replay" and self.last_valid_packet) else uuid.uuid4().hex[:12],
-            "ciphertext_preview": "BLOCKED_INVALID_FRAME",
-            "signature_valid": action not in ("tamper", "spoof"),
-            "replay_detected": action == "replay",
+            "nonce": attack_nonce,
+            "ciphertext_preview": attack_ct_preview,
+            "signature_preview": attack_sig_preview,
+            "signature_valid": bool(verify_result["signature_valid"]),
+            "replay_detected": bool(verify_result["replay_detected"]),
+            "verify_error": verify_result.get("error"),
             "encryption_mode": get_policy()["encryption_mode"],
             "crypto_real": _tm_crypto is not None,
             "created_at": _utc_now(),
@@ -928,20 +1009,28 @@ class ShuriNetHub:
             "classification": analysis["classification"],
             "confidence": analysis["confidence"],
             "predicted_drop_prob": analysis["predicted_drop_prob"],
+            "crypto_error": verify_result.get("error"),
             "action": analysis["recommended_action"],
             "quarantined": analysis["should_quarantine"],
         }
         log = self.store.append_log(
             "ERROR",
             "SECURITY",
-            f"{attack_label} on {target} → ML={analysis['classification']} ({analysis['confidence']:.0%}) → {analysis['recommended_action']}",
+            f"{attack_label} on {target} → Crypto={reason_text} | ML={analysis['classification']} ({analysis['confidence']:.0%}) → {analysis['recommended_action']}",
         )
 
         await self.ws_manager.broadcast("packet", blocked_pkt)
+        await self.ws_manager.broadcast("message", _ui_packet(blocked_pkt))
         await self.ws_manager.broadcast("alert", alert)
         await self.ws_manager.broadcast("log", log)
         await self.ws_manager.broadcast("state", self.get_state())
-        return {"action": action, "target": target, "analysis": analysis, "alert": alert}
+        return {
+            "action": action,
+            "target": target,
+            "crypto_verification": verify_result,
+            "analysis": analysis,
+            "alert": alert,
+        }
 
     def get_state(self) -> dict[str, Any]:
         queue = self.store.list_queue()
@@ -1117,6 +1206,25 @@ async def api_flush() -> dict[str, Any]:
 @app.post("/api/chaos")
 async def api_chaos(payload: ChaosRequest) -> dict[str, Any]:
     return await _get_hub().apply_chaos(payload.action, payload.target, payload.value)
+
+
+@app.post("/api/rotate-keys")
+async def api_rotate_keys(target: str | None = None) -> dict[str, Any]:
+    """Rotate X25519 + Ed25519 keys live (2:00 PM twist superpower!)."""
+    h = _get_hub()
+    if _tm_crypto is None:
+        raise HTTPException(status_code=501, detail="crypto.py module not loaded.")
+    if target:
+        info = _tm_crypto.rotate_node_keys(target)
+        msg = f"Zero-Trust key rotation completed for {target} (v{info['key_version']}, fp={info['fingerprint']})"
+    else:
+        info = _tm_crypto.rotate_all_keys()
+        msg = f"Zero-Trust key rotation completed for ALL {info['rotated_count']} nodes (gen #{info['key_generation']})"
+    h.last_valid_envelope = None
+    log = h.store.append_log("INFO", "KEY_ROTATION", msg)
+    await h.ws_manager.broadcast("log", log)
+    await h.ws_manager.broadcast("state", h.get_state())
+    return {"ok": True, "rotation": info}
 
 
 @app.post("/api/policy")
