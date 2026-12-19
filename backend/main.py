@@ -138,6 +138,17 @@ def _default_topology() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     return nodes, edges
 
 
+_DEFAULT_COORDS: dict[str, tuple[int, int]] = {
+    "E-616": (85, 210),
+    "R-1": (255, 95),
+    "R-2": (445, 95),
+    "R-3": (255, 325),
+    "R-4": (445, 325),
+    "R-5": (350, 210),
+    "E-838": (625, 210),
+}
+
+
 def _load_topology() -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     if NODES_JSON_PATH.exists():
         try:
@@ -145,20 +156,35 @@ def _load_topology() -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
             nodes = raw.get("nodes", [])
             edges = raw.get("edges", [])
             if nodes and edges:
-                # Normalize defaults expected by UI and router
-                for n in nodes:
-                    n.setdefault("status", "ONLINE")
+                # Normalize defaults expected by UI and router (handles Teammate 1 nodes.json)
+                for idx, n in enumerate(nodes):
+                    nid = n["id"]
+                    default_x, default_y = _DEFAULT_COORDS.get(
+                        nid, (140 + (idx % 4) * 140, 120 + (idx // 4) * 180)
+                    )
+                    n.setdefault("x", default_x)
+                    n.setdefault("y", default_y)
+                    if "status" not in n:
+                        if n.get("quarantined"):
+                            n["status"] = "QUARANTINED"
+                        elif n.get("online", True):
+                            n["status"] = "ONLINE"
+                        else:
+                            n["status"] = "OFFLINE"
                     n.setdefault("trust", 0.98)
                     n.setdefault("battery", 95.0)
-                    n.setdefault("label", n["id"])
+                    n.setdefault("label", nid)
                     n.setdefault("role", "RELAY")
                 for e in edges:
-                    e.setdefault("source", e.get("src"))
-                    e.setdefault("target", e.get("dst"))
-                    e.setdefault("id", f"{e['source']}--{e['target']}")
+                    src = e.get("source") or e.get("from") or e.get("src")
+                    dst = e.get("target") or e.get("to") or e.get("dst")
+                    e["source"] = src
+                    e["target"] = dst
+                    e.setdefault("id", f"{src}--{dst}")
                     e.setdefault("latency_ms", e.get("latency", 20))
                     e.setdefault("loss_rate", e.get("loss", 0.02))
-                    e.setdefault("status", "ONLINE")
+                    if "status" not in e:
+                        e["status"] = "ONLINE" if e.get("online", True) else "OFFLINE"
                 return nodes, edges, "nodes.json"
         except Exception:
             pass
