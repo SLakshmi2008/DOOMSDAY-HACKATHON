@@ -1,0 +1,17 @@
+# Core FastAPI + WebSocket hub
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+websockets>=13.0
+pydantic>=2.9.0
+
+# Lightweight CPU-friendly AI/ML stack (i7)
+numpy>=2.0.0
+pandas>=2.2.0
+scikit-learn>=1.5.0
+joblib>=1.4.0
+
+# Optional / required once Teammate 1 merges backend/crypto.py
+cryptography>=43.0.0
+
+# Quick API testing
+httpx>=0.27.0

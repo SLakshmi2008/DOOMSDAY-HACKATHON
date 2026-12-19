@@ -1,0 +1,159 @@
+{
+  "trained_at": "2026-12-19T06:52:09.170000+00:00",
+  "training_time_sec": 83.354,
+  "dataset": {
+    "telemetry_rows": 20000,
+    "telemetry_train_rows": 16000,
+    "telemetry_test_rows": 4000,
+    "telemetry_class_counts": {
+      "NORMAL": 7119,
+      "NATURAL_FAILURE": 4429,
+      "JAMMING": 4230,
+      "INTRUSION": 4222
+    },
+    "priority_rows": 4550,
+    "priority_test_rows": 910,
+    "priority_class_counts": {
+      "CRITICAL": 1522,
+      "NORMAL": 1522,
+      "HIGH": 1506
+    }
+  },
+  "anomaly_detector": {
+    "algorithm": "RandomForestClassifier (200 trees, depth=18)",
+    "accuracy": 0.9735,
+    "precision_macro": 0.9746,
+    "recall_macro": 0.9716,
+    "f1_macro": 0.973,
+    "cv_5fold_f1_mean": 0.9732,
+    "cv_5fold_f1_std": 0.0029,
+    "roc_auc_macro_ovr": 0.9801,
+    "classes": [
+      "NORMAL",
+      "NATURAL_FAILURE",
+      "JAMMING",
+      "INTRUSION"
+    ],
+    "confusion_matrix": [
+      [
+        1402,
+        9,
+        5,
+        8
+      ],
+      [
+        15,
+        864,
+        3,
+        4
+      ],
+      [
+        18,
+        10,
+        814,
+        4
+      ],
+      [
+        13,
+        9,
+        8,
+        814
+      ]
+    ],
+    "per_class": {
+      "NORMAL": {
+        "precision": 0.9682320441988951,
+        "recall": 0.9845505617977528,
+        "f1-score": 0.9763231197771588,
+        "support": 1424.0
+      },
+      "NATURAL_FAILURE": {
+        "precision": 0.968609865470852,
+        "recall": 0.9751693002257337,
+        "f1-score": 0.9718785151856018,
+        "support": 886.0
+      },
+      "JAMMING": {
+        "precision": 0.980722891566265,
+        "recall": 0.9621749408983451,
+        "f1-score": 0.9713603818615751,
+        "support": 846.0
+      },
+      "INTRUSION": {
+        "precision": 0.980722891566265,
+        "recall": 0.9644549763033176,
+        "f1-score": 0.972520908004779,
+        "support": 844.0
+      },
+      "accuracy": 0.9735,
+      "macro avg": {
+        "precision": 0.9745719232005693,
+        "recall": 0.9715874448062873,
+        "f1-score": 0.9730207312072787,
+        "support": 4000.0
+      },
+      "weighted avg": {
+        "precision": 0.9735931146233473,
+        "recall": 0.9735,
+        "f1-score": 0.9734867541070109,
+        "support": 4000.0
+      }
+    },
+    "feature_importances": {
+      "malformed_rate": 0.1819,
+      "packet_loss_rate": 0.1593,
+      "flood_rate": 0.1428,
+      "sig_fail_rate": 0.1391,
+      "rssi_drop_db": 0.1321,
+      "latency_ms": 0.1074,
+      "jitter_ms": 0.0848,
+      "replay_count": 0.0527
+    }
+  },
+  "zero_day_detector": {
+    "algorithm": "IsolationForest (150 trees, trained on NORMAL only)",
+    "binary_f1": 0.9816
+  },
+  "link_health_predictor": {
+    "algorithm": "GradientBoostingClassifier (140 trees, depth=4)",
+    "accuracy": 0.9762,
+    "f1_binary": 0.9795,
+    "roc_auc": 0.989
+  },
+  "priority_triage": {
+    "algorithm": "Word(1-2) + CharWB(3-5) TF-IDF + LogisticRegression",
+    "accuracy": 1.0,
+    "precision_macro": 1.0,
+    "recall_macro": 1.0,
+    "f1_macro": 1.0,
+    "cv_5fold_f1_mean": 1.0,
+    "unseen_stress_accuracy": 1.0,
+    "unseen_stress_total": 18,
+    "unseen_stress_correct": 18,
+    "unseen_stress_misses": [],
+    "classes": [
+      "CRITICAL",
+      "HIGH",
+      "NORMAL"
+    ],
+    "confusion_matrix": [
+      [
+        305,
+        0,
+        0
+      ],
+      [
+        0,
+        301,
+        0
+      ],
+      [
+        0,
+        0,
+        304
+      ]
+    ]
+  },
+  "f1_score": 0.973,
+  "priority_f1_score": 1.0
+}
