@@ -1,30 +1,33 @@
 {
-  "trained_at": "2026-12-19T06:14:51.383990+00:00",
-  "training_time_sec": 2.605,
+  "trained_at": "2026-12-19T06:52:09.170000+00:00",
+  "training_time_sec": 83.354,
   "dataset": {
-    "telemetry_rows": 8000,
-    "telemetry_train_rows": 6400,
-    "telemetry_test_rows": 1600,
+    "telemetry_rows": 20000,
+    "telemetry_train_rows": 16000,
+    "telemetry_test_rows": 4000,
     "telemetry_class_counts": {
-      "NORMAL": 3164,
-      "NATURAL_FAILURE": 1787,
-      "JAMMING": 1600,
-      "INTRUSION": 1449
+      "NORMAL": 7119,
+      "NATURAL_FAILURE": 4429,
+      "JAMMING": 4230,
+      "INTRUSION": 4222
     },
-    "priority_rows": 1276,
-    "priority_test_rows": 256,
+    "priority_rows": 4550,
+    "priority_test_rows": 910,
     "priority_class_counts": {
-      "CRITICAL": 428,
-      "NORMAL": 428,
-      "HIGH": 420
+      "CRITICAL": 1522,
+      "NORMAL": 1522,
+      "HIGH": 1506
     }
   },
   "anomaly_detector": {
-    "algorithm": "RandomForestClassifier (120 trees)",
-    "accuracy": 0.9794,
-    "precision_macro": 0.9792,
-    "recall_macro": 0.9765,
-    "f1_macro": 0.9778,
+    "algorithm": "RandomForestClassifier (200 trees, depth=18)",
+    "accuracy": 0.9735,
+    "precision_macro": 0.9746,
+    "recall_macro": 0.9716,
+    "f1_macro": 0.973,
+    "cv_5fold_f1_mean": 0.9732,
+    "cv_5fold_f1_std": 0.0029,
+    "roc_auc_macro_ovr": 0.9801,
     "classes": [
       "NORMAL",
       "NATURAL_FAILURE",
@@ -33,91 +36,101 @@
     ],
     "confusion_matrix": [
       [
-        627,
-        1,
+        1402,
+        9,
+        5,
+        8
+      ],
+      [
+        15,
+        864,
         3,
-        2
+        4
       ],
       [
-        5,
-        348,
-        2,
-        2
+        18,
+        10,
+        814,
+        4
       ],
       [
-        5,
-        2,
-        312,
-        1
-      ],
-      [
-        3,
-        2,
-        5,
-        280
+        13,
+        9,
+        8,
+        814
       ]
     ],
     "per_class": {
       "NORMAL": {
-        "precision": 0.9796875,
-        "recall": 0.990521327014218,
-        "f1-score": 0.9850746268656716,
-        "support": 633.0
+        "precision": 0.9682320441988951,
+        "recall": 0.9845505617977528,
+        "f1-score": 0.9763231197771588,
+        "support": 1424.0
       },
       "NATURAL_FAILURE": {
-        "precision": 0.9858356940509915,
-        "recall": 0.9747899159663865,
-        "f1-score": 0.9802816901408451,
-        "support": 357.0
+        "precision": 0.968609865470852,
+        "recall": 0.9751693002257337,
+        "f1-score": 0.9718785151856018,
+        "support": 886.0
       },
       "JAMMING": {
-        "precision": 0.968944099378882,
-        "recall": 0.975,
-        "f1-score": 0.9719626168224299,
-        "support": 320.0
+        "precision": 0.980722891566265,
+        "recall": 0.9621749408983451,
+        "f1-score": 0.9713603818615751,
+        "support": 846.0
       },
       "INTRUSION": {
-        "precision": 0.9824561403508771,
-        "recall": 0.9655172413793104,
-        "f1-score": 0.9739130434782609,
-        "support": 290.0
+        "precision": 0.980722891566265,
+        "recall": 0.9644549763033176,
+        "f1-score": 0.972520908004779,
+        "support": 844.0
       },
-      "accuracy": 0.979375,
+      "accuracy": 0.9735,
       "macro avg": {
-        "precision": 0.9792308584451876,
-        "recall": 0.9764571210899787,
-        "f1-score": 0.9778079943268019,
-        "support": 1600.0
+        "precision": 0.9745719232005693,
+        "recall": 0.9715874448062873,
+        "f1-score": 0.9730207312072787,
+        "support": 4000.0
       },
       "weighted avg": {
-        "precision": 0.9794124517370002,
-        "recall": 0.979375,
-        "f1-score": 0.9793597638613282,
-        "support": 1600.0
+        "precision": 0.9735931146233473,
+        "recall": 0.9735,
+        "f1-score": 0.9734867541070109,
+        "support": 4000.0
       }
     },
     "feature_importances": {
-      "latency_ms": 0.1791,
-      "jitter_ms": 0.1495,
-      "malformed_rate": 0.1325,
-      "flood_rate": 0.1264,
-      "sig_fail_rate": 0.1219,
-      "rssi_drop_db": 0.1075,
-      "packet_loss_rate": 0.0982,
-      "replay_count": 0.0848
+      "malformed_rate": 0.1819,
+      "packet_loss_rate": 0.1593,
+      "flood_rate": 0.1428,
+      "sig_fail_rate": 0.1391,
+      "rssi_drop_db": 0.1321,
+      "latency_ms": 0.1074,
+      "jitter_ms": 0.0848,
+      "replay_count": 0.0527
     }
   },
+  "zero_day_detector": {
+    "algorithm": "IsolationForest (150 trees, trained on NORMAL only)",
+    "binary_f1": 0.9816
+  },
   "link_health_predictor": {
-    "algorithm": "StandardScaler + LogisticRegression",
-    "accuracy": 0.8894,
-    "f1_binary": 0.8887
+    "algorithm": "GradientBoostingClassifier (140 trees, depth=4)",
+    "accuracy": 0.9762,
+    "f1_binary": 0.9795,
+    "roc_auc": 0.989
   },
   "priority_triage": {
-    "algorithm": "TF-IDF (1-2 grams) + LogisticRegression",
+    "algorithm": "Word(1-2) + CharWB(3-5) TF-IDF + LogisticRegression",
     "accuracy": 1.0,
     "precision_macro": 1.0,
     "recall_macro": 1.0,
     "f1_macro": 1.0,
+    "cv_5fold_f1_mean": 1.0,
+    "unseen_stress_accuracy": 1.0,
+    "unseen_stress_total": 18,
+    "unseen_stress_correct": 18,
+    "unseen_stress_misses": [],
     "classes": [
       "CRITICAL",
       "HIGH",
@@ -125,22 +138,22 @@
     ],
     "confusion_matrix": [
       [
-        86,
+        305,
         0,
         0
       ],
       [
         0,
-        84,
+        301,
         0
       ],
       [
         0,
         0,
-        86
+        304
       ]
     ]
   },
-  "f1_score": 0.9778,
+  "f1_score": 0.973,
   "priority_f1_score": 1.0
 }
