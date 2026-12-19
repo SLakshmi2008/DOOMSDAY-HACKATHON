@@ -41,9 +41,13 @@ DEFAULT_POLICY: dict[str, Any] = {
     "prediction_warning_threshold": 0.55,
     "auto_quarantine": True,
     "global_packet_loss": 0.0,
-    # --- 2:00 PM Doomsday Twist Hooks ---
+    # --- 2:00 PM Doomsday Twist Hooks (Two-Universe Relay Blackout) ---
     "twist_mode": False,
     "twist_label": "BASELINE_PRE_TWIST",
+    "blackout_scenario": "none",
+    "blackout_relays": [],
+    "critical_only_degraded": False,
+    "integrity_reverify_on_flush": True,
 }
 
 PRIORITY_RANK: dict[str, int] = {

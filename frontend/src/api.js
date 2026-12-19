@@ -23,6 +23,9 @@ export const api=MOCK?{
   chaos:b=>request('/api/chaos',b),
   rotateKeys:(target)=>request(target?`/api/rotate-keys?target=${encodeURIComponent(target)}`:'/api/rotate-keys',{}),
   benchmark:(trials=250)=>request(`/api/benchmark?trials=${trials}`),
+  twistBlackout:(scenario,adapt=true)=>request('/api/twist/blackout',{scenario,adapt}),
+  twistCompare:(scenario)=>request('/api/twist/compare',{scenario}),
+  twistRecover:(target)=>request('/api/twist/recover',target?{target}:{}),
   reset:()=>request('/api/reset',{}),
   policy:b=>request('/api/policy',b),
   subscribe(fn,onStatus){

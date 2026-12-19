@@ -13,6 +13,7 @@ function Badge({value}){
 function SecurityBadge({m}){
   if(m.replay_detected) return <span className="badge replay">REPLAY BLOCKED 🚫</span>;
   if(m.status==='BLOCKED' || m.signature_valid===false) return <span className="badge tampered">BLOCKED 🚫</span>;
+  if(m.integrity_verified && m.crypto_real) return <span className="badge verified">VERIFIED + SHA-256 ✓</span>;
   if(m.signature_valid===true && m.crypto_real) return <span className="badge verified">VERIFIED ✓</span>;
   return null;
 }
@@ -74,6 +75,7 @@ function Message({m}){
           <div className="crypto-mono">Ciphertext: {m.ciphertext_preview||'—'}</div>
           {m.signature_preview && <div className="crypto-mono">Ed25519 Sig: {m.signature_preview}</div>}
           <div className="crypto-mono">Nonce: {m.nonce||'—'} · SigValid: {String(m.signature_valid)} · Replay: {String(Boolean(m.replay_detected))}</div>
+          {m.integrity_sha256 && <div className="crypto-mono" style={{color:'#6ee7b7'}}>SHA-256 Seal: {m.integrity_sha256} ({m.integrity_verified?'OK':'FAIL'})</div>}
           {m.verify_error && <div className="crypto-mono" style={{color:'#fda4af'}}>Reason: {m.verify_error}</div>}
         </details>
       )}
@@ -139,6 +141,9 @@ function App(){
   const [pulse,setPulse]=useState(null);
   const [notice,setNotice]=useState('');
   const [bench,setBench]=useState(null);
+  const [twistScenario,setTwistScenario]=useState('partial');
+  const [twistAdapt,setTwistAdapt]=useState(true);
+  const [compare,setCompare]=useState(null);
 
   const seen=useRef(new Set());
   const pulseQueue=useRef([]);
@@ -240,6 +245,38 @@ function App(){
     setBench(r);
     notify(`Benchmark complete: ${r.trials_per_level} msgs/level (0%–70% packet loss).`);
   });
+  const triggerBlackout=(scenario,adapt=twistAdapt)=>run(async()=>{
+    setTwistScenario(scenario);
+    setTwistAdapt(adapt);
+    const r=await api.twistBlackout(scenario,adapt);
+    snapshot(r.state);
+    const iso=r.isolated_universes?.length?`Isolated: ${r.isolated_universes.join(', ')}`:'None isolated';
+    const rt=r.recovered_path_to_e838?.length?`Recovered path: ${r.recovered_path_to_e838.join(' → ')}`:'E-838 cut off (DTN queue active)';
+    notify(`BLACKOUT (${r.blackout_relays.join(' + ')} offline) · ${iso} · ${rt}`);
+  });
+  const toggleAdapt=()=>run(async()=>{
+    const next=!twistAdapt;
+    setTwistAdapt(next);
+    await api.policy({
+      twist_mode:next,
+      twist_label:next?'TWO_UNIVERSE_RELAY_BLACKOUT':'BASELINE_NO_ADAPTATION',
+      dtn_enabled:next,
+      max_retries:next?5:1,
+      max_hops:next?8:3,
+    });
+    notify(next?'TWIST ADAPTATION ON: multi-path reroute + retries + SHA-256 DTN enabled!':'ORIGINAL BASELINE: DTN OFF, retries=1, max_hops=3 (messages will drop!)');
+    await refresh();
+  });
+  const runCompare=()=>run(async()=>{
+    const r=await api.twistCompare(twistScenario);
+    setCompare(r);
+    notify(`Before vs. After comparison ready for ${r.scenario.toUpperCase()} blackout (${r.blackout_relays.join(' + ')}).`);
+  });
+  const recoverOne=()=>run(async()=>{
+    const r=await api.twistRecover();
+    if(r.state)snapshot(r.state);
+    notify(r.recovered?`Recovered relay ${r.recovered}! Flushed ${r.flushed_count} queued message(s) by priority (SHA-256 verified).`:'All relays are already online.');
+  });
   const applyLoss=val=>{
     setLossPct(val);
     api.chaos({action:'loss',value:val/100}).catch(e=>setError(e.message));
@@ -250,7 +287,7 @@ function App(){
     pulseQueue.current=[];
     animating.current=false;
     clearTimeout(timer.current);
-    setPulse(null);setNotice('');setLossPct(0);setBench(null);
+    setPulse(null);setNotice('');setLossPct(0);setBench(null);setCompare(null);setTwistAdapt(true);
     await refresh();
   });
 
@@ -286,6 +323,64 @@ function App(){
         <div className="panel"><small>Attacks Blocked</small><strong className={m.blocked?'danger-text':''}>{m.blocked??0}</strong></div>
         <div className="panel"><small>Auto-Quarantines</small><strong className={m.auto_quarantines?'danger-text':''}>{m.auto_quarantines??0}</strong></div>
         <div className="panel"><small>ML Attack F1</small><strong>{s?.ml_stats?.f1_score==null?'—':(Number(s.ml_stats.f1_score)*100).toFixed(1)+'%'}</strong></div>
+      </section>
+
+      <section className={'panel twist-panel'+(s?.policy?.twist_mode?' active':'')}>
+        <div className="flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <div className="eyebrow" style={{color:s?.policy?.twist_mode?'#6ee7b7':'#c4b5fd'}}>
+              ROUND 3 DOOM PROTOCOL TWIST · PROJECT ZERO HOUR
+            </div>
+            <h2>Two-Universe Relay Blackout</h2>
+          </div>
+          <Badge value={s?.policy?.twist_mode?'TWIST ADAPTED ✓':'ORIGINAL BASELINE'}/>
+        </div>
+        <div className="flex flex-wrap gap-2 mt-3">
+          <button className="btn-danger" disabled={busy||MOCK} onClick={()=>triggerBlackout('partial',twistAdapt)}>
+            1. Partial Blackout (R-1 + R-2)
+          </button>
+          <button className="btn-danger" disabled={busy||MOCK} onClick={()=>triggerBlackout('total',twistAdapt)}>
+            2. Total Blackout (R-2 + R-4)
+          </button>
+          <button className={twistAdapt?'btn-recover':'btn-warn'} disabled={busy||MOCK} onClick={toggleAdapt}>
+            Adapt Mode: {twistAdapt?'ON':'OFF'}
+          </button>
+          <button className="btn-twist" disabled={busy||MOCK} onClick={runCompare}>
+            Compare Before vs. After
+          </button>
+          <button className="btn-recover" disabled={busy||MOCK} onClick={recoverOne}>
+            Recover 1 Relay &amp; Flush
+          </button>
+        </div>
+        {s?.reachability && (
+          <div className="reach-row">
+            {Object.entries(s.reachability).map(([id,info])=>(
+              <span key={id} className={'reach-pill reach-'+info.state.toLowerCase()} title={info.reason}>
+                {id}: {info.state}
+              </span>
+            ))}
+          </div>
+        )}
+        {compare && (
+          <div className="compare-grid">
+            <div className="compare-card bad">
+              <h3 style={{color:'#fda4af'}}>{compare.original.label}</h3>
+              <div><strong>Delivered:</strong> {compare.original.delivered}/{compare.total_messages} · <strong>Lost:</strong> {compare.original.lost}</div>
+              <div><strong>Critical SOS Preserved:</strong> {compare.original.critical_preserved_pct}%</div>
+              <div><strong>Integrity Verified:</strong> {compare.original.integrity_verified_pct}%</div>
+              <div><strong>Path:</strong> {compare.original.path}</div>
+              <small>{compare.original.note}</small>
+            </div>
+            <div className="compare-card good">
+              <h3 style={{color:'#6ee7b7'}}>{compare.adapted.label}</h3>
+              <div><strong>Delivered:</strong> {compare.adapted.delivered}/{compare.total_messages} · <strong>Queued Safely:</strong> {compare.adapted.queued_saved} · <strong>Lost:</strong> {compare.adapted.lost}</div>
+              <div><strong>Critical SOS Preserved:</strong> {compare.adapted.critical_preserved_pct}%</div>
+              <div><strong>Integrity Verified (E2EE + Ed25519):</strong> {compare.adapted.integrity_verified_pct}%</div>
+              <div><strong>Path:</strong> {compare.adapted.path}</div>
+              <small>{compare.adapted.note}</small>
+            </div>
+          </div>
+        )}
       </section>
 
       {bench && (
