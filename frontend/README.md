@@ -1,1 +1,6 @@
-frontend
+# ShuriNet — Member 3 frontend
+Requires Node.js 18+ and npm. From frontend: copy .env.example to .env, npm install, npm run dev. Open the URL printed by Vite. Mock mode is explicit; set VITE_MOCK=false and VITE_API_URL=http://localhost:8000 for real backend, restart Vite. If backend is on another laptop use its LAN IP and ensure FastAPI binds 0.0.0.0 and CORS is enabled.
+
+Demo: Cut E-838, send Routine Check-in then SOS Medical from E-616 to E-838. Queue sorts critical first. Restore E-838; both deliver with ACK. Cut R-1 to demonstrate alternative paths. Reset demo. Mock is in-memory, uses keyword priority and deterministic weighted routing; no real ML, retries, durable storage, or network transport. Live mode relies on backend for these. Mock F1 is intentionally unavailable. API adapter includes policy POST; no policy editor because request body schema is unspecified. Security placeholders are display-only. Do not deploy this simulator as a real emergency system.
+
+Only frontend files are included. Copy frontend into shared repo on feat/ui. Do not overwrite teammates' backend files. npm run build creates dist. Dependencies must be installed locally; live integration requires teammate's backend.
