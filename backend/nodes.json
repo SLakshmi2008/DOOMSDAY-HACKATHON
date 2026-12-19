@@ -1,0 +1,22 @@
+
+{
+  "nodes": [
+    {"id": "E-616", "label": "Earth-616", "role": "endpoint", "online": true, "quarantined": false},
+    {"id": "R-1", "label": "Relay 1", "role": "relay", "online": true, "quarantined": false},
+    {"id": "R-2", "label": "Relay 2", "role": "relay", "online": true, "quarantined": false},
+    {"id": "R-3", "label": "Relay 3", "role": "relay", "online": true, "quarantined": false},
+    {"id": "R-4", "label": "Relay 4", "role": "relay", "online": true, "quarantined": false},
+    {"id": "R-5", "label": "Relay 5", "role": "relay", "online": true, "quarantined": false},
+    {"id": "E-838", "label": "Earth-838", "role": "endpoint", "online": true, "quarantined": false}
+  ],
+  "edges": [
+    {"id": "L1", "from": "E-616", "to": "R-1", "latency_ms": 10, "loss_rate": 0.05, "online": true},
+    {"id": "L2", "from": "R-1", "to": "R-2", "latency_ms": 15, "loss_rate": 0.05, "online": true},
+    {"id": "L3", "from": "R-2", "to": "E-838", "latency_ms": 10, "loss_rate": 0.05, "online": true},
+    {"id": "L4", "from": "E-616", "to": "R-3", "latency_ms": 12, "loss_rate": 0.05, "online": true},
+    {"id": "L5", "from": "R-3", "to": "R-4", "latency_ms": 12, "loss_rate": 0.05, "online": true},
+    {"id": "L6", "from": "R-4", "to": "E-838", "latency_ms": 12, "loss_rate": 0.05, "online": true},
+    {"id": "L7", "from": "R-1", "to": "R-5", "latency_ms": 8, "loss_rate": 0.05, "online": true},
+    {"id": "L8", "from": "R-5", "to": "R-4", "latency_ms": 8, "loss_rate": 0.05, "online": true}
+  ]
+}
